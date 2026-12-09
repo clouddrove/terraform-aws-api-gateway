@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### :warning: Provider & Upgrade Notes
+- Bumped minimum `hashicorp/aws` provider constraint to `>= 6.53.0` (required for `aws_api_gateway_integration.response_transfer_mode` and `aws_api_gateway_rest_api.security_policy`).
+- Added `moved` block for `aws_cognito_user_pool.default` -> `aws_cognito_user_pool.default[0]` and gated creation behind `create_default_cognito_authorizer` (default `true` for backward compatibility).
+
+### :sparkles: New Features
+- Added REST API response streaming (`response_transfer_mode`), TLS `rest_api_security_policy` + `rest_api_endpoint_access_mode`, `ip_address_type`, OpenAPI `rest_api_body`, `put_rest_api_mode`, `binary_media_types`, `minimum_compression_size`, `api_key_source`, `rest_api_method_settings`, `request_validators`, `gateway_responses`, `usage_plan`/`api_keys`, and `waf_acl_arn`.
+- Added HTTP/WebSocket API `disable_execute_api_endpoint`, `ip_address_type`, `fail_on_warnings`, custom domain `domain_name_endpoint_type` / `domain_name_security_policy`, per-integration overrides, and optional `enable_http_api_access_logs` log group.
+- Standardized example AWS provider regions to `ca-central-1`.
+
+### :bug: Bug Fixes
+- Fixed invalid `lookup()` calls in `default_route_settings` and `aws_apigatewayv2_authorizer.default`.
+- Fixed `aws_api_gateway_deployment` triggers and `kms_key` policy indexing when optional resources are disabled.
+
 ## [1.5.0] - 2025-03-14
 ### :sparkles: New Features
 - [`50cf105`](https://github.com/clouddrove/terraform-aws-api-gateway/commit/50cf1051642fb29642d227d51256c37ab8fb4fc6) - Add automerge github shared workflow *(PR [#58](https://github.com/clouddrove/terraform-aws-api-gateway/pull/58) by [@vaibhav7797](https://github.com/vaibhav7797))*
