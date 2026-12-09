@@ -183,13 +183,58 @@ variable "create_routes_and_integrations_enabled" {
 }
 
 variable "integrations" {
-  type        = map(any)
+  type = map(object({
+    api_key_required                    = optional(bool)
+    authorization_scopes                = optional(string)
+    authorization_type                  = optional(string)
+    authorizer_id                       = optional(string)
+    authorizer_key                      = optional(string)
+    model_selection_expression          = optional(string)
+    operation_name                      = optional(string)
+    route_response_selection_expression = optional(string)
+    integration_type                    = optional(string)
+    connection_type                     = optional(string)
+    connection_id                       = optional(string)
+    vpc_link_key                        = optional(string)
+    credentials_arn                     = optional(string)
+    description                         = optional(string)
+    integration_method                  = optional(string)
+    integration_uri                     = optional(string)
+    lambda_arn                          = optional(string)
+    passthrough_behavior                = optional(string)
+    payload_format_version              = optional(string)
+    timeout_milliseconds                = optional(number)
+    content_handling_strategy           = optional(string)
+    request_parameters                  = optional(map(string))
+    request_templates                   = optional(map(string))
+    template_selection_expression       = optional(string)
+    response_parameters = optional(list(object({
+      mappings    = map(string)
+      status_code = string
+    })))
+    tls_config = optional(object({
+      server_name_to_verify = optional(string)
+    }))
+  }))
   default     = {}
   description = "Map of API gateway routes with integrations"
 }
 
 variable "authorizers" {
-  type        = map(any)
+  type = map(object({
+    authorizer_type                   = string
+    identity_sources                  = optional(any)
+    name                              = optional(string)
+    authorizer_uri                    = optional(string)
+    authorizer_payload_format_version = optional(string)
+    authorizer_result_ttl_in_seconds  = optional(number)
+    authorizer_credentials_arn        = optional(string)
+    enable_simple_responses           = optional(bool)
+    jwt_configuration = optional(object({
+      audience = optional(list(string))
+      issuer   = optional(string)
+    }))
+  }))
   default     = {}
   description = "Map of API gateway authorizers"
 }
@@ -201,7 +246,11 @@ variable "create_vpc_link_enabled" {
 }
 
 variable "vpc_links" {
-  type        = map(any)
+  type = map(object({
+    name               = optional(string)
+    security_group_ids = optional(list(string))
+    subnet_ids         = optional(list(string))
+  }))
   default     = {}
   description = "Map of VPC Links details to create"
 }
@@ -578,7 +627,23 @@ variable "rest_api_base_path" {
 }
 
 variable "api_resources" {
-  type        = map(any)
+  type = map(object({
+    path_part                 = string
+    http_method               = string
+    uri                       = string
+    authorization             = optional(string)
+    authorizer_id             = optional(string)
+    api_key_required          = optional(bool)
+    request_validator_key     = optional(string)
+    request_validator_id      = optional(string)
+    method_request_parameters = optional(map(bool))
+    request_models            = optional(map(string))
+    integration_http_method   = optional(string)
+    type                      = optional(string)
+    connection_type           = optional(string)
+    timeout_milliseconds      = optional(number)
+    response_transfer_mode    = optional(string)
+  }))
   default     = {}
   description = "Map of REST API resources, methods, and integrations to create."
 }
@@ -704,7 +769,7 @@ variable "rest_api_resource_policy" {
 variable "disable_execute_api_endpoint" {
   type        = bool
   default     = false
-  description = "Whether clients can invoke the REST API using the default execute-api endpoint. Set to true when the API is fronted by a custom domain that enforces mutual TLS: leaving the default endpoint enabled lets a client bypass the custom domain, and therefore the truststore, entirely."
+  description = "Whether clients can invoke the API (REST or HTTP/WebSocket) using the default execute-api endpoint. Set to true when fronted by a custom domain (for example, to enforce mutual TLS on REST APIs)."
 }
 
 variable "create_rest_api_vpc_link_enabled" {
@@ -737,8 +802,13 @@ variable "tags" {
 
 variable "ip_address_type" {
   type        = string
-  default     = "ipv4"
-  description = "The IP address types that can invoke the API or custom domain name. Valid values: `ipv4`, `dualstack`."
+  default     = null
+  description = "The IP address types that can invoke the API or custom domain name. Valid values: `ipv4`, `dualstack`. For `PRIVATE` REST APIs, `dualstack` is always used."
+
+  validation {
+    condition     = var.ip_address_type == null ? true : contains(["ipv4", "dualstack"], var.ip_address_type)
+    error_message = "ip_address_type must be either 'ipv4' or 'dualstack'."
+  }
 }
 
 variable "fail_on_warnings" {
@@ -751,6 +821,11 @@ variable "domain_name_endpoint_type" {
   type        = string
   default     = "REGIONAL"
   description = "Endpoint type for the API Gateway custom domain name. Valid values: `REGIONAL`."
+
+  validation {
+    condition     = contains(["REGIONAL"], var.domain_name_endpoint_type)
+    error_message = "domain_name_endpoint_type must be 'REGIONAL'."
+  }
 }
 
 variable "domain_name_security_policy" {
@@ -761,7 +836,7 @@ variable "domain_name_security_policy" {
 
 variable "create_default_cognito_authorizer" {
   type        = bool
-  default     = false
+  default     = true
   description = "Whether to create the default Cognito User Pool and JWT authorizer for HTTP APIs."
 }
 
@@ -774,13 +849,18 @@ variable "enable_http_api_access_logs" {
 variable "rest_api_body" {
   type        = string
   default     = null
-  description = "An OpenAPI specification that defines the set of routes and integrations to create as part of the REST API."
+  description = "An OpenAPI specification that defines the set of routes and integrations to create as part of the REST API. Do not combine with `api_resources`."
 }
 
 variable "put_rest_api_mode" {
   type        = string
   default     = null
   description = "Mode of the PutRestApi operation when importing an OpenAPI specification. Valid values: `overwrite`, `merge`."
+
+  validation {
+    condition     = var.put_rest_api_mode == null ? true : contains(["overwrite", "merge"], var.put_rest_api_mode)
+    error_message = "put_rest_api_mode must be either 'overwrite' or 'merge'."
+  }
 }
 
 variable "binary_media_types" {
@@ -793,18 +873,39 @@ variable "minimum_compression_size" {
   type        = number
   default     = null
   description = "Minimum response size to compress for the REST API (between 0 and 10485760 bytes, or -1 to disable)."
+
+  validation {
+    condition     = var.minimum_compression_size == null ? true : (var.minimum_compression_size == -1 || (var.minimum_compression_size >= 0 && var.minimum_compression_size <= 10485760))
+    error_message = "minimum_compression_size must be -1 (disabled) or between 0 and 10485760."
+  }
 }
 
 variable "api_key_source" {
   type        = string
   default     = null
   description = "Source of the API key for requests. Valid values: `HEADER`, `AUTHORIZER`."
+
+  validation {
+    condition     = var.api_key_source == null ? true : contains(["HEADER", "AUTHORIZER"], var.api_key_source)
+    error_message = "api_key_source must be either 'HEADER' or 'AUTHORIZER'."
+  }
 }
 
 variable "rest_api_security_policy" {
   type        = string
   default     = null
-  description = "TLS security policy for the REST API default execute-api endpoint (e.g. `SecurityPolicy_TLS13_2025_EDGE`)."
+  description = "TLS security policy for the REST API default execute-api endpoint (e.g. `SecurityPolicy_TLS13_2025_EDGE`). When set to a `SecurityPolicy_*` value, `rest_api_endpoint_access_mode` must also be set."
+}
+
+variable "rest_api_endpoint_access_mode" {
+  type        = string
+  default     = null
+  description = "Endpoint access mode for the REST API when using a `SecurityPolicy_*` security policy. Valid values: `BASIC`, `STRICT`."
+
+  validation {
+    condition     = var.rest_api_endpoint_access_mode == null ? true : contains(["BASIC", "STRICT"], var.rest_api_endpoint_access_mode)
+    error_message = "rest_api_endpoint_access_mode must be either 'BASIC' or 'STRICT'."
+  }
 }
 
 variable "api_key_required" {
@@ -817,6 +918,11 @@ variable "response_transfer_mode" {
   type        = string
   default     = null
   description = "Response transfer mode of the REST API integration for response streaming. Valid values: `BUFFERED`, `STREAM`."
+
+  validation {
+    condition     = var.response_transfer_mode == null ? true : contains(["BUFFERED", "STREAM"], var.response_transfer_mode)
+    error_message = "response_transfer_mode must be either 'BUFFERED' or 'STREAM'."
+  }
 }
 
 variable "rest_api_method_settings" {
@@ -826,13 +932,21 @@ variable "rest_api_method_settings" {
 }
 
 variable "request_validators" {
-  type        = map(any)
+  type = map(object({
+    name                        = optional(string)
+    validate_request_body       = optional(bool, false)
+    validate_request_parameters = optional(bool, false)
+  }))
   default     = {}
   description = "Map of REST API request validators to create."
 }
 
 variable "gateway_responses" {
-  type        = map(any)
+  type = map(object({
+    status_code         = optional(string)
+    response_parameters = optional(map(string))
+    response_templates  = optional(map(string))
+  }))
   default     = {}
   description = "Map of REST API gateway responses keyed by response_type (e.g. `DEFAULT_4XX`, `DEFAULT_5XX`)."
 }
@@ -862,21 +976,33 @@ variable "usage_plan_product_code" {
 }
 
 variable "usage_plan_quota_settings" {
-  type        = any
-  default     = {}
+  type = object({
+    limit  = number
+    offset = optional(number)
+    period = string
+  })
+  default     = null
   description = "Quota settings for the REST API usage plan (`limit`, `offset`, `period`)."
 }
 
 variable "usage_plan_throttle_settings" {
-  type        = any
-  default     = {}
+  type = object({
+    burst_limit = optional(number)
+    rate_limit  = optional(number)
+  })
+  default     = null
   description = "Throttling settings for the REST API usage plan (`burst_limit`, `rate_limit`)."
 }
 
 variable "api_keys" {
-  type        = map(any)
+  type = map(object({
+    name        = optional(string)
+    description = optional(string, "Managed by Terraform")
+    enabled     = optional(bool, true)
+    value       = optional(string)
+  }))
   default     = {}
-  description = "Map of REST API keys to create and optionally associate with the usage plan."
+  description = "Map of REST API keys to create and optionally associate with the usage plan. Recommend omitting `value` to let AWS generate the key."
 }
 
 variable "waf_acl_arn" {

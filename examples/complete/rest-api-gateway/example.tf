@@ -10,9 +10,27 @@ provider "aws" {
 ####----------------------------------------------------------------------------------
 
 locals {
-  name        = "api"
-  environment = "test"
-  region      = "ca-central-1"
+  name           = "api"
+  environment    = "test"
+  region         = "ca-central-1"
+  domain_name    = "clouddrove.ca"
+  hosted_zone_id = "Z015XXXXXXXXXXXXXXIEP"
+}
+
+####----------------------------------------------------------------------------------
+## ACM
+####----------------------------------------------------------------------------------
+module "acm" {
+  source  = "clouddrove/acm/aws"
+  version = "1.4.1"
+
+  name                      = local.name
+  environment               = local.environment
+  enable_aws_certificate    = true
+  domain_name               = local.domain_name
+  subject_alternative_names = ["*.${local.domain_name}"]
+  validation_method         = "DNS"
+  enable_dns_validation     = false
 }
 
 ####----------------------------------------------------------------------------------
@@ -66,8 +84,9 @@ module "rest_api" {
   name                               = "${local.name}-rest-api"
   environment                        = local.environment
   create_rest_api                    = true
-  create_api_domain_name_enabled     = false
-  apigatewayv2_api_mapping_enabled   = false
+  domain_name_certificate_arn        = module.acm.arn
+  domain_name                        = "api.${local.domain_name}"
+  zone_id                            = local.hosted_zone_id
   create_rest_api_gateway_authorizer = false
   rest_api_description               = "REST API for ${module.lambda.name} lambda function"
   rest_api_endpoint_type             = "REGIONAL"
@@ -122,7 +141,8 @@ module "rest_api" {
   }
 
   #---access log----
-  enable_access_logs = false
+  # Note: REST API stage access logs require an account-level API Gateway CloudWatch Logs role ARN (aws_api_gateway_account).
+  enable_access_logs = true
   retention_in_days  = 7
 }
 

@@ -100,10 +100,17 @@ resource "aws_apigatewayv2_stage" "default" {
   auto_deploy = var.auto_deploy
 
   dynamic "access_log_settings" {
-    for_each = length(var.access_log_settings) > 0 || var.enable_http_api_access_logs ? [1] : []
+    for_each = (length(var.access_log_settings) > 0 && var.default_stage_access_log_destination_arn != null) || var.enable_http_api_access_logs ? [1] : []
     content {
-      destination_arn = var.default_stage_access_log_destination_arn != null ? var.default_stage_access_log_destination_arn : join("", aws_cloudwatch_log_group.http_api_log[*].arn)
+      destination_arn = var.default_stage_access_log_destination_arn != null ? var.default_stage_access_log_destination_arn : aws_cloudwatch_log_group.http_api_log[0].arn
       format          = var.default_stage_access_log_format != null ? var.default_stage_access_log_format : replace(var.log_format, "\n", "")
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = !(length(var.access_log_settings) > 0 && var.default_stage_access_log_destination_arn == null && !var.enable_http_api_access_logs)
+      error_message = "When access_log_settings is non-empty, either set default_stage_access_log_destination_arn or set enable_http_api_access_logs = true."
     }
   }
 
@@ -167,14 +174,14 @@ resource "aws_apigatewayv2_route" "default" {
   api_id    = aws_apigatewayv2_api.default[0].id
   route_key = each.key
 
-  api_key_required                    = try(each.value.api_key_required, null)
-  authorization_scopes                = try(split(",", each.value.authorization_scopes), null)
-  authorization_type                  = try(each.value.authorization_type, "NONE")
-  authorizer_id                       = try(aws_apigatewayv2_authorizer.default[each.value.authorizer_key].id, each.value.authorizer_id, null)
-  model_selection_expression          = try(each.value.model_selection_expression, null)
-  operation_name                      = try(each.value.operation_name, null)
-  route_response_selection_expression = try(each.value.route_response_selection_expression, null)
-  target                              = "integrations/${(aws_apigatewayv2_integration.default[each.key].id)}"
+  api_key_required                    = each.value.api_key_required
+  authorization_scopes                = each.value.authorization_scopes != null ? split(",", each.value.authorization_scopes) : null
+  authorization_type                  = coalesce(each.value.authorization_type, "NONE")
+  authorizer_id                       = each.value.authorizer_key != null ? aws_apigatewayv2_authorizer.default[each.value.authorizer_key].id : each.value.authorizer_id
+  model_selection_expression          = each.value.model_selection_expression
+  operation_name                      = each.value.operation_name
+  route_response_selection_expression = each.value.route_response_selection_expression
+  target                              = "integrations/${aws_apigatewayv2_integration.default[each.key].id}"
 }
 
 ##----------------------------------------------------------------------------------
@@ -185,23 +192,23 @@ resource "aws_apigatewayv2_integration" "default" {
   for_each = var.enabled && var.create_routes_and_integrations_enabled && var.create_http_api ? var.integrations : {}
 
   api_id                        = join("", aws_apigatewayv2_api.default[*].id)
-  integration_type              = try(each.value.integration_type, var.integration_type)
-  connection_type               = try(each.value.connection_type, var.connection_type)
-  connection_id                 = try(each.value.connection_id, each.value.vpc_link_key != null ? aws_apigatewayv2_vpc_link.default[each.value.vpc_link_key].id : null, null)
-  credentials_arn               = try(each.value.credentials_arn, var.credentials_arn)
-  description                   = try(each.value.description, var.integration_description)
-  integration_method            = try(each.value.integration_method, var.integration_method)
-  integration_uri               = try(each.value.integration_uri, each.value.lambda_arn, var.integration_uri)
-  passthrough_behavior          = try(each.value.passthrough_behavior, var.passthrough_behavior)
-  payload_format_version        = try(each.value.payload_format_version, null)
-  timeout_milliseconds          = try(each.value.timeout_milliseconds, var.timeout_milliseconds)
-  content_handling_strategy     = try(each.value.content_handling_strategy, null)
-  request_parameters            = try(each.value.request_parameters, null)
-  request_templates             = try(each.value.request_templates, null)
-  template_selection_expression = try(each.value.template_selection_expression, null)
+  integration_type              = coalesce(each.value.integration_type, var.integration_type)
+  connection_type               = coalesce(each.value.connection_type, var.connection_type)
+  connection_id                 = each.value.vpc_link_key != null ? aws_apigatewayv2_vpc_link.default[each.value.vpc_link_key].id : each.value.connection_id
+  credentials_arn               = each.value.credentials_arn
+  description                   = coalesce(each.value.description, var.integration_description)
+  integration_method            = coalesce(each.value.integration_method, var.integration_method)
+  integration_uri               = coalesce(each.value.integration_uri, each.value.lambda_arn, var.integration_uri)
+  passthrough_behavior          = coalesce(each.value.passthrough_behavior, var.passthrough_behavior)
+  payload_format_version        = each.value.payload_format_version
+  timeout_milliseconds          = each.value.timeout_milliseconds != null ? each.value.timeout_milliseconds : var.timeout_milliseconds
+  content_handling_strategy     = each.value.content_handling_strategy
+  request_parameters            = each.value.request_parameters
+  request_templates             = each.value.request_templates
+  template_selection_expression = each.value.template_selection_expression
 
   dynamic "response_parameters" {
-    for_each = try(each.value.response_parameters, [])
+    for_each = each.value.response_parameters != null ? each.value.response_parameters : []
     content {
       mappings    = response_parameters.value.mappings
       status_code = response_parameters.value.status_code
@@ -209,9 +216,9 @@ resource "aws_apigatewayv2_integration" "default" {
   }
 
   dynamic "tls_config" {
-    for_each = try(each.value.tls_config, null) != null ? [each.value.tls_config] : []
+    for_each = each.value.tls_config != null ? [each.value.tls_config] : []
     content {
-      server_name_to_verify = try(tls_config.value.server_name_to_verify, null)
+      server_name_to_verify = tls_config.value.server_name_to_verify
     }
   }
 }
@@ -223,20 +230,20 @@ resource "aws_apigatewayv2_authorizer" "default" {
   for_each = var.enabled && var.create_routes_and_integrations_enabled && var.create_http_api ? var.authorizers : {}
 
   api_id                            = aws_apigatewayv2_api.default[0].id
-  authorizer_type                   = try(each.value.authorizer_type, null)
-  identity_sources                  = try(flatten([each.value.identity_sources]), null)
-  name                              = try(each.value.name, each.key)
-  authorizer_uri                    = try(each.value.authorizer_uri, null)
-  authorizer_payload_format_version = try(each.value.authorizer_payload_format_version, null)
-  authorizer_result_ttl_in_seconds  = try(each.value.authorizer_result_ttl_in_seconds, null)
-  authorizer_credentials_arn        = try(each.value.authorizer_credentials_arn, null)
-  enable_simple_responses           = try(each.value.enable_simple_responses, null)
+  authorizer_type                   = each.value.authorizer_type
+  identity_sources                  = each.value.identity_sources != null ? flatten([each.value.identity_sources]) : null
+  name                              = coalesce(each.value.name, each.key)
+  authorizer_uri                    = each.value.authorizer_uri
+  authorizer_payload_format_version = each.value.authorizer_payload_format_version
+  authorizer_result_ttl_in_seconds  = each.value.authorizer_result_ttl_in_seconds
+  authorizer_credentials_arn        = each.value.authorizer_credentials_arn
+  enable_simple_responses           = each.value.enable_simple_responses
 
   dynamic "jwt_configuration" {
-    for_each = try(each.value.jwt_configuration, null) != null ? [each.value.jwt_configuration] : []
+    for_each = each.value.jwt_configuration != null ? [each.value.jwt_configuration] : []
     content {
-      audience = try(jwt_configuration.value.audience, null)
-      issuer   = try(jwt_configuration.value.issuer, null)
+      audience = jwt_configuration.value.audience
+      issuer   = jwt_configuration.value.issuer
     }
   }
 }
@@ -247,9 +254,9 @@ resource "aws_apigatewayv2_authorizer" "default" {
 resource "aws_apigatewayv2_vpc_link" "default" {
   for_each = var.enabled && var.create_vpc_link_enabled && var.create_http_api ? var.vpc_links : {}
 
-  name               = try(each.value.name, length(var.vpc_links) > 1 ? format("%s-%s", module.labels.id, each.key) : module.labels.id)
-  security_group_ids = try(each.value.security_group_ids, var.security_group_ids)
-  subnet_ids         = try(each.value.subnet_ids, var.subnet_ids)
+  name               = coalesce(each.value.name, length(var.vpc_links) > 1 ? format("%s-%s", module.labels.id, each.key) : module.labels.id)
+  security_group_ids = each.value.security_group_ids != null ? each.value.security_group_ids : var.security_group_ids
+  subnet_ids         = each.value.subnet_ids != null ? each.value.subnet_ids : var.subnet_ids
   tags               = module.labels.tags
 }
 
@@ -272,6 +279,11 @@ resource "aws_apigatewayv2_authorizer" "some_authorizer" {
 ##----------------------------------------------------------------------------------
 ## Below resource will Provides a Cognito User Pool resource.
 ##----------------------------------------------------------------------------------
+moved {
+  from = aws_cognito_user_pool.default
+  to   = aws_cognito_user_pool.default[0]
+}
+
 resource "aws_cognito_user_pool" "default" {
   count = var.enabled && var.create_default_cognito_authorizer && var.create_routes_and_integrations_enabled && var.create_http_api ? 1 : 0
   name  = module.labels.id
@@ -304,13 +316,25 @@ resource "aws_api_gateway_rest_api" "rest_api" {
   minimum_compression_size     = var.minimum_compression_size
   api_key_source               = var.api_key_source
   security_policy              = var.rest_api_security_policy
+  endpoint_access_mode         = var.rest_api_endpoint_access_mode
   tags                         = module.labels.tags
   disable_execute_api_endpoint = var.disable_execute_api_endpoint
 
   endpoint_configuration {
     types            = [var.rest_api_endpoint_type]
-    ip_address_type  = var.ip_address_type
+    ip_address_type  = var.rest_api_endpoint_type == "PRIVATE" ? "dualstack" : var.ip_address_type
     vpc_endpoint_ids = var.rest_api_endpoint_type == "PRIVATE" ? (var.create_vpc_endpoint ? [aws_vpc_endpoint.rest_api_private[0].id] : var.vpc_endpoint_id) : null
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.rest_api_security_policy == null ? true : (!startswith(var.rest_api_security_policy, "SecurityPolicy_") || var.rest_api_endpoint_access_mode != null)
+      error_message = "When rest_api_security_policy starts with 'SecurityPolicy_', rest_api_endpoint_access_mode must be set to 'BASIC' or 'STRICT'."
+    }
+    precondition {
+      condition     = !(var.rest_api_body != null && length(var.api_resources) > 0)
+      error_message = "Do not combine rest_api_body (OpenAPI specification) with module-managed api_resources, as they will conflict and cause ongoing Terraform drift."
+    }
   }
 }
 
@@ -365,6 +389,8 @@ resource "aws_api_gateway_deployment" "rest_api_deployment" {
       aws_api_gateway_resource.api_resources,
       aws_api_gateway_method.api_methods,
       aws_api_gateway_integration.api_integrations,
+      aws_api_gateway_request_validator.default,
+      aws_api_gateway_gateway_response.default,
     ]))
   }
   lifecycle {
@@ -392,12 +418,12 @@ resource "aws_api_gateway_method" "api_methods" {
   rest_api_id          = aws_api_gateway_rest_api.rest_api[0].id
   resource_id          = aws_api_gateway_resource.api_resources[each.key].id
   http_method          = each.value.http_method
-  authorization        = try(each.value.authorization, var.authorization)
-  authorizer_id        = try(each.value.authorizer_id, null)
-  api_key_required     = try(each.value.api_key_required, var.api_key_required)
-  request_validator_id = try(aws_api_gateway_request_validator.default[each.value.request_validator_key].id, each.value.request_validator_id, null)
-  request_parameters   = try(each.value.method_request_parameters, null)
-  request_models       = try(each.value.request_models, null)
+  authorization        = coalesce(each.value.authorization, var.authorization)
+  authorizer_id        = each.value.authorizer_id
+  api_key_required     = each.value.api_key_required != null ? each.value.api_key_required : var.api_key_required
+  request_validator_id = each.value.request_validator_key != null ? aws_api_gateway_request_validator.default[each.value.request_validator_key].id : each.value.request_validator_id
+  request_parameters   = each.value.method_request_parameters
+  request_models       = each.value.request_models
 }
 
 ##----------------------------------------------------------------------------------
@@ -423,10 +449,10 @@ resource "aws_api_gateway_integration" "api_integrations" {
   rest_api_id             = aws_api_gateway_rest_api.rest_api[0].id
   resource_id             = aws_api_gateway_resource.api_resources[each.key].id
   http_method             = aws_api_gateway_method.api_methods[each.key].http_method
-  integration_http_method = try(each.value.integration_http_method, var.integration_http_method)
-  type                    = try(each.value.type, var.gateway_integration_type)
+  integration_http_method = coalesce(each.value.integration_http_method, var.integration_http_method)
+  type                    = coalesce(each.value.type, var.gateway_integration_type)
   uri                     = each.value.uri
-  connection_type         = try(each.value.connection_type, var.connection_rest_api_type)
+  connection_type         = coalesce(each.value.connection_type, var.connection_rest_api_type)
   connection_id           = var.connection_id != "" ? var.connection_id : join("", aws_api_gateway_vpc_link.rest_api_vpc_link[*].id)
   credentials             = var.credentials
   request_templates       = var.request_templates
@@ -434,8 +460,8 @@ resource "aws_api_gateway_integration" "api_integrations" {
   cache_namespace         = var.cache_namespace
   content_handling        = var.content_handling
   cache_key_parameters    = var.cache_key_parameters
-  timeout_milliseconds    = try(each.value.timeout_milliseconds, var.timeout_milliseconds)
-  response_transfer_mode  = try(each.value.response_transfer_mode, var.response_transfer_mode)
+  timeout_milliseconds    = each.value.timeout_milliseconds != null ? each.value.timeout_milliseconds : var.timeout_milliseconds
+  response_transfer_mode  = each.value.response_transfer_mode != null ? each.value.response_transfer_mode : var.response_transfer_mode
 }
 
 
@@ -732,10 +758,10 @@ resource "aws_api_gateway_method_settings" "default" {
 resource "aws_api_gateway_request_validator" "default" {
   for_each = var.enabled && var.create_rest_api ? var.request_validators : {}
 
-  name                        = try(each.value.name, each.key)
+  name                        = coalesce(each.value.name, each.key)
   rest_api_id                 = aws_api_gateway_rest_api.rest_api[0].id
-  validate_request_body       = try(each.value.validate_request_body, false)
-  validate_request_parameters = try(each.value.validate_request_parameters, false)
+  validate_request_body       = each.value.validate_request_body
+  validate_request_parameters = each.value.validate_request_parameters
 }
 
 ##----------------------------------------------------------------------------------
@@ -746,16 +772,16 @@ resource "aws_api_gateway_gateway_response" "default" {
 
   rest_api_id         = aws_api_gateway_rest_api.rest_api[0].id
   response_type       = each.key
-  status_code         = try(each.value.status_code, null)
-  response_parameters = try(each.value.response_parameters, null)
-  response_templates  = try(each.value.response_templates, null)
+  status_code         = each.value.status_code
+  response_parameters = each.value.response_parameters
+  response_templates  = each.value.response_templates
 }
 
 ##----------------------------------------------------------------------------------
 ## Below resources will Manage Amazon REST API Gateway Usage Plans and API Keys.
 ##----------------------------------------------------------------------------------
 resource "aws_api_gateway_usage_plan" "default" {
-  count = var.enabled && var.create_rest_api && var.create_usage_plan ? 1 : 0
+  count = var.enabled && var.create_rest_api && var.create_rest_api_gateway_stage && var.create_usage_plan ? 1 : 0
 
   name         = var.usage_plan_name != "" ? var.usage_plan_name : module.labels.id
   description  = var.usage_plan_description
@@ -768,19 +794,19 @@ resource "aws_api_gateway_usage_plan" "default" {
   }
 
   dynamic "quota_settings" {
-    for_each = length(var.usage_plan_quota_settings) > 0 ? [var.usage_plan_quota_settings] : []
+    for_each = var.usage_plan_quota_settings != null ? [var.usage_plan_quota_settings] : []
     content {
       limit  = quota_settings.value.limit
-      offset = try(quota_settings.value.offset, null)
+      offset = quota_settings.value.offset
       period = quota_settings.value.period
     }
   }
 
   dynamic "throttle_settings" {
-    for_each = length(var.usage_plan_throttle_settings) > 0 ? [var.usage_plan_throttle_settings] : []
+    for_each = var.usage_plan_throttle_settings != null ? [var.usage_plan_throttle_settings] : []
     content {
-      burst_limit = try(throttle_settings.value.burst_limit, null)
-      rate_limit  = try(throttle_settings.value.rate_limit, null)
+      burst_limit = throttle_settings.value.burst_limit
+      rate_limit  = throttle_settings.value.rate_limit
     }
   }
 }
@@ -788,15 +814,15 @@ resource "aws_api_gateway_usage_plan" "default" {
 resource "aws_api_gateway_api_key" "default" {
   for_each = var.enabled && var.create_rest_api ? var.api_keys : {}
 
-  name        = try(each.value.name, "${module.labels.id}-${each.key}")
-  description = try(each.value.description, "Managed by Terraform")
-  enabled     = try(each.value.enabled, true)
-  value       = try(each.value.value, null)
+  name        = coalesce(each.value.name, "${module.labels.id}-${each.key}")
+  description = each.value.description
+  enabled     = each.value.enabled
+  value       = each.value.value != null ? sensitive(each.value.value) : null
   tags        = module.labels.tags
 }
 
 resource "aws_api_gateway_usage_plan_key" "default" {
-  for_each = var.enabled && var.create_rest_api && var.create_usage_plan ? var.api_keys : {}
+  for_each = var.enabled && var.create_rest_api && var.create_rest_api_gateway_stage && var.create_usage_plan ? var.api_keys : {}
 
   key_id        = aws_api_gateway_api_key.default[each.key].id
   key_type      = "API_KEY"
