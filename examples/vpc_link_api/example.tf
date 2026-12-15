@@ -244,12 +244,10 @@ module "api_gateway" {
     "GET /some-route-with-authorizer" = {
       lambda_arn             = module.lambda.arn
       payload_format_version = "2.0"
-      authorizer_key         = "cognito"
     }
     "POST /start-step-function" = {
       lambda_arn             = module.lambda.arn
       payload_format_version = "2.0"
-      authorizer_key         = "cognito"
     }
   }
 }
