@@ -33,7 +33,7 @@ module "public_subnets" {
 
   name               = local.name
   environment        = local.environment
-  availability_zones = ["ca-central-1b", "ca-central-1c"]
+  availability_zones = ["ca-central-1a", "ca-central-1b"]
   vpc_id             = module.vpc.vpc_id
   cidr_block         = module.vpc.vpc_cidr_block
   type               = "public"
@@ -244,12 +244,10 @@ module "api_gateway" {
     "GET /some-route-with-authorizer" = {
       lambda_arn             = module.lambda.arn
       payload_format_version = "2.0"
-      authorizer_key         = "cognito"
     }
     "POST /start-step-function" = {
       lambda_arn             = module.lambda.arn
       payload_format_version = "2.0"
-      authorizer_key         = "cognito"
     }
   }
 }

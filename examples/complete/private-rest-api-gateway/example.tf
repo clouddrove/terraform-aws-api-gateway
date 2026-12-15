@@ -103,7 +103,7 @@ module "subnets" {
 
   nat_gateway_enabled = true
   single_nat_gateway  = true
-  availability_zones  = ["${local.region}a", "${local.region}b", "${local.region}c"]
+  availability_zones  = ["${local.region}a", "${local.region}b", "${local.region}d"]
   vpc_id              = module.vpc.vpc_id
   type                = "public-private"
   igw_id              = module.vpc.igw_id
